@@ -42,3 +42,18 @@ profile::rabbitmq::vhost: siloverse
 profile::grafana::admin_user: admin
 profile::grafana::admin_password: replace-with-local-admin-password
 profile::grafana::secret_key: replace-with-32-or-more-characters
+
+
+# ----------------- Brokerage -----------------
+profile::postgres::brokerage_db:
+  db: brokerage
+  reader:
+    username: brokerage
+    password: brokerage
+  schemas:
+    ledger:     { username: ledger,     password: ledger }
+    orders:     { username: orders,     password: orders }
+    engine:     { username: engine,     password: engine }
+    marketdata: { username: marketdata, password: marketdata }
+    portfolio:  { username: portfolio,  password: portfolio }
+# ----------------- Brokerage -----------------

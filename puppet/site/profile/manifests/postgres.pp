@@ -7,6 +7,7 @@ class profile::postgres (
   String[1] $postgres_password,
   Hash $keycloak_db,
   Hash $siloverse_db,
+  Hash $brokerage_db,
 ) {
 
   # pg_hba: one line per role↔database pair, no catch-all — the connection
@@ -84,6 +85,68 @@ class profile::postgres (
     }
 
   }
+
+  # ----------------- Brokerage -----------------
+  # ---- brokerage: one database, a schema and a role per module, one reader ----
+  $bdb = $brokerage_db['db']
+  postgresql::server::database { $bdb: }
+
+  postgresql_psql { "revoke public access on ${bdb}":
+    command => "REVOKE CONNECT, TEMPORARY ON DATABASE ${bdb} FROM PUBLIC",
+    unless  => "SELECT 1 WHERE NOT has_database_privilege('${keycloak_db['username']}', '${bdb}', 'CONNECT')",
+    require => [Postgresql::Server::Database[$bdb], Postgresql::Server::Db[$keycloak_db['db']]],
+  }
+
+  postgresql_psql { "drop public schema in ${bdb}":
+    db      => $bdb,
+    command => 'DROP SCHEMA public',
+    onlyif  => "SELECT 1 FROM pg_namespace WHERE nspname = 'public'",
+    require => Postgresql::Server::Database[$bdb],
+  }
+
+  $reader = $brokerage_db['reader']['username']
+  postgresql::server::role { $reader:
+    password_hash => postgresql::postgresql_password($reader, $brokerage_db['reader']['password']),
+  }
+  postgresql::server::database_grant { "${reader}-connect-${bdb}":
+    privilege => 'CONNECT', db => $bdb, role => $reader,
+    require   => [Postgresql::Server::Role[$reader], Postgresql::Server::Database[$bdb]],
+  }
+
+  $brokerage_db['schemas'].each |String $schema, Hash $cfg| {
+    $role = $cfg['username']
+    postgresql::server::role { $role:
+      password_hash => postgresql::postgresql_password($role, $cfg['password']),
+    }
+    postgresql::server::database_grant { "${role}-connect-${bdb}":
+      privilege => 'CONNECT', db => $bdb, role => $role,
+      require   => [Postgresql::Server::Role[$role], Postgresql::Server::Database[$bdb]],
+    }
+    postgresql::server::schema { "${bdb}.${schema}":
+      db      => $bdb,
+      schema  => $schema,
+      owner   => $role,
+      require => [Postgresql::Server::Role[$role], Postgresql::Server::Database[$bdb]],
+    }
+    # the reader sees this schema: what is there now, and what the module's Flyway adds later
+    postgresql::server::grant { "${reader}-usage-${bdb}-${schema}":
+      privilege => 'USAGE', object_type => 'SCHEMA', object_name => $schema,
+      db        => $bdb, role => $reader,
+      require   => Postgresql::Server::Schema["${bdb}.${schema}"],
+    }
+    postgresql::server::grant { "${reader}-select-${bdb}-${schema}":
+      privilege => 'SELECT', object_type => 'ALL TABLES IN SCHEMA', object_name => $schema,
+      db        => $bdb, role => $reader,
+      require   => Postgresql::Server::Schema["${bdb}.${schema}"],
+    }
+    postgresql::server::default_privileges { "${reader}-future-select-${bdb}-${schema}":
+      db          => $bdb, role => $reader, privilege => 'SELECT', object_type => 'TABLES',
+      schema      => $schema, target_role => $role,
+      require     => Postgresql::Server::Schema["${bdb}.${schema}"],
+    }
+  }
+
+  # ----------------- Brokerage -----------------
 
   traefik::tcp_route { 'postgres':
     entry_point => $route_entry_point,
