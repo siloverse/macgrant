@@ -76,8 +76,14 @@ Not yet done:
 
 - Nothing watches the watchers: a panel or alert on error lines of Tempo, Loki and the
   collector themselves.
-- The VM's clock drifts (91 s ahead on 2026-11-29, 228 s on 2026-11-27): `systemd-timesyncd`
-  is installed and enabled but found inactive each time. Needs a profile that keeps it on.
+- ~~The VM's clock drifts~~ **RESOLVED 2026-11-29.** It ran 77 to 228 s ahead of the host.
+  `systemd-timesyncd` was never the answer: Ubuntu's unit refuses to start while
+  `/usr/sbin/VBoxService` exists (its start condition failed every time, so "enabled" and
+  "inactive" were both true). The Guest Additions do sync the clock, but by default they
+  only nudge it and jump only above 20 minutes. The Vagrantfile now sets four guest
+  properties: check every 10 s, set the clock at once above 1 s, also at start and after a
+  restore. Applied to the running VM with `VBoxManage guestproperty set` and a restart of
+  `vboxadd-service`: 0.29 s afterwards.
 - Hard stops of the VM are the common cause of the empty files and the clock.
 
 ## Parked
