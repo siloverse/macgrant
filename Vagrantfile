@@ -15,6 +15,16 @@ Vagrant.configure("2") do |config|
   config.vm.provider "virtualbox" do |vb|
     vb.cpus = 2
     vb.memory = 6144
+
+    # Keep the guest's clock on the host's. The Guest Additions correct a small difference
+    # only by slowly speeding the clock up or down, and jump only above 20 minutes; a VM that
+    # was starved of CPU or whose host slept stays minutes off. systemd-timesyncd cannot help:
+    # Ubuntu refuses to start it while VBoxService is installed. So: check every 10 s and set
+    # the clock at once when it is more than 1 s off, also at start and after a restore.
+    vb.customize ["guestproperty", "set", :id, "/VirtualBox/GuestAdd/VBoxService/--timesync-interval", 10000]
+    vb.customize ["guestproperty", "set", :id, "/VirtualBox/GuestAdd/VBoxService/--timesync-set-threshold", 1000]
+    vb.customize ["guestproperty", "set", :id, "/VirtualBox/GuestAdd/VBoxService/--timesync-set-start", 1]
+    vb.customize ["guestproperty", "set", :id, "/VirtualBox/GuestAdd/VBoxService/--timesync-set-on-restore", 1]
   end
 
   config.vm.network "private_network", ip: vm_ip
