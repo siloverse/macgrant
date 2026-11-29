@@ -22,7 +22,9 @@ datasources:
         spanStartTimeShift: "-5m"
         spanEndTimeShift: "5m"
         customQuery: true
-        query: '{service_namespace="macgrant"} | trace_id = "${__trace.traceId}"'
+        # "$$" keeps the placeholder for Grafana: a single "$" is expanded as an environment
+        # variable when the file is loaded, and an unknown one becomes an empty string
+        query: '{service_namespace="macgrant"} | trace_id = "$${__trace.traceId}"'
 
       # span -> the service's RED metrics around the span's moment
       tracesToMetrics:
@@ -34,6 +36,6 @@ datasources:
             value: job
         queries:
           - name: "Request rate"
-            query: 'sum(rate(http_server_requests_seconds_count{$__tags}[5m]))'
+            query: 'sum(rate(http_server_requests_seconds_count{$$__tags}[5m]))'
           - name: "p95 latency"
-            query: 'histogram_quantile(0.95, sum(rate(http_server_requests_seconds_bucket{$__tags}[5m])) by (le))'
+            query: 'histogram_quantile(0.95, sum(rate(http_server_requests_seconds_bucket{$$__tags}[5m])) by (le))'

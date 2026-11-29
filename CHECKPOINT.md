@@ -51,6 +51,35 @@ _Last updated: 2026-10-11. This document is the arbiter: if Claude asserts somet
 - **`partial_import` with SKIP is create-only** — it does not converge drift (unlike the realm/client types). Paid for it: user created without firstName/lastName → password grant refused with `invalid_grant: Account is not fully set up` (direct grant has no UI for required actions; KC 26 user profile requires first/last name). Fix required deleting the user and re-importing.
 - **Signing (final Reflect, answered 2026-08-20):** realm `kyc` holds an RSA key pair; tokens are RS256-signed with the private key (never leaves Keycloak). Verifiers fetch the PUBLIC halves from `jwks_uri` (verified: `has_private_parts: false`; token header `kid` matches the JWKS `sig` key). Public key can verify but not forge — that's why the JWKS is safely public, why resource servers validate tokens locally without calling Keycloak (only an unknown `kid` after rotation triggers a refetch), and why asymmetric beats HS256 with multiple verifiers (a shared secret would let any silo mint identities). Same asymmetry as mkcert: signer keeps the private key, verifiers get the public one.
 
+## Trace and log links repaired (2026-11-29)
+
+Found from the brokerage side while following one message through Loki and Tempo.
+
+- **Grafana provisioning expands `$…` as environment variables.** The Tempo data source had
+  `${__trace.traceId}` and `{$__tags}` in its link queries; both were erased when Grafana
+  loaded the file (an unknown variable becomes an empty string). "Logs for this span" opened
+  `trace_id = ""`, and the span-to-metrics queries ran over every service. They need `$$`,
+  as the Loki data source already had. Check with `GET /api/datasources/uid/tempo`: it
+  shows what Grafana really holds.
+- **A second link rule in the Loki data source** for the field `messaging_trace_id`. The
+  messaging library sets it on log lines written while a message is handled but outside its
+  span (a retry, a parked message), so those lines get a "View message trace" button.
+- **Tempo could not list its blocks for three months.** Two block folders had an empty
+  `meta.json`, written on 28 and 30 August, the mark of a hard stop of the VM. The poller
+  logged "failed reading unknown blocks: unexpected end of JSON input" every few minutes
+  and gave up on the whole list: traces were findable only while still in the live store
+  (about 15 minutes), and retention and compaction never ran (3,646 blocks, 581 MB). Moved
+  to `/data/tempo/quarantine` by hand; the next poll succeeded and traces of the last 72 h
+  were back. Not in Puppet: it is a repair, not a state.
+
+Not yet done:
+
+- Nothing watches the watchers: a panel or alert on error lines of Tempo, Loki and the
+  collector themselves.
+- The VM's clock drifts (91 s ahead on 2026-11-29, 228 s on 2026-11-27): `systemd-timesyncd`
+  is installed and enabled but found inactive each time. Needs a profile that keeps it on.
+- Hard stops of the VM are the common cause of the empty files and the clock.
+
 ## Parked
 
 - ~~dnsmasq leaked VM-internal loopback answers to the host~~ **RESOLVED 2026-08-20**: bit during Phase 1.5 exactly as predicted (host psql → `postgres.… (127.0.0.1)` connection refused). Fixed with `no-hosts` in dnsmasq.conf.epp — dnsmasq stops serving /etc/hosts over the network; VM-internal processes still resolve those names via nsswitch `files` (loopback, bypassing Traefik). Two resolution worlds, cleanly separated: inside = hosts file, outside = wildcard. Remember `resolvectl flush-caches` on the host after DNS-behavior changes.

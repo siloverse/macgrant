@@ -25,3 +25,11 @@ datasources:
           url: '$${__value.raw}'
           datasourceUid: tempo
           urlDisplayLabel: 'View trace'
+        # lines written while a message is handled but outside its span (a retry, a parked
+        # message) carry the trace id of the message itself in this field
+        - name: MessageTraceID
+          matcherType: label
+          matcherRegex: messaging_trace_id
+          url: '$${__value.raw}'
+          datasourceUid: tempo
+          urlDisplayLabel: 'View message trace'
